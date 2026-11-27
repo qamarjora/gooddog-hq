@@ -46,7 +46,7 @@ console.log('\nПроверок пройдено: ' + ok + ', провалено
 // Сценарии-проверки (диалог целиком, накладные, дубли, отчёт): отдельным процессом, у них своё состояние.
 let scenarioFailed = false;
 if (!process.env.SKIP_SCENARIOS) {
-  ['check-regression.js', 'check-catalog.js'].forEach(f => {
+  ['check-regression.js', 'check-catalog.js', 'check-pack-hint.js'].forEach(f => {
     const r = require('child_process').spawnSync(process.execPath, [require('path').join(__dirname, 'scenarios', f)], { encoding: 'utf8' });
     const tail = String(r.stdout || '').trim().split('\n').pop();
     console.log((r.status === 0 ? 'OK   ' : 'FAIL ') + 'сценарии (' + f + '): ' + tail);

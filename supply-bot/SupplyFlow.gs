@@ -159,8 +159,15 @@ function supplyFlowAdvance_(st) {
     st.step = 'pieces';
     st.pendingN = next.n;
     st.summaryNew = true; // сводка появится после вопроса — отдельным сообщением
+    var sug = supplyAskSuggest_(l);
+    st.pendingSuggest = sug ? { n: next.n, value: sug.total } : null;
     supplyStateSet_(st.chatId, st);
-    supplyTgSend_(st.chatId, supplyAskText_(l));
+    if (sug) {
+      supplyTgSend_(st.chatId, supplyAskText_(l, sug),
+        { keyboard: [[{ text: '✅ ' + supplyFmtNum_(sug.total) + ' ' + (l.entry.unit || ''), callback_data: 'sup:pq:' + st.sid }]] });
+    } else {
+      supplyTgSend_(st.chatId, supplyAskText_(l));
+    }
     return;
   }
 
@@ -280,6 +287,20 @@ function supplyFlowOnCallback_(cq) {
   if (!isEmployee) return;
 
   if (action === 'ok') return supplyFlowOnConfirm_(st);
+
+  // Подсказка по названию («Кетчуп 2кг*6шт»: 3 пачки × 2 кг = 6 кг) — одно нажатие вместо ввода.
+  if (action === 'pq') {
+    var ps = st.pendingSuggest;
+    if (st.step !== 'pieces' || !ps || ps.n !== st.pendingN) return;
+    supplyTgDropKeyboard_(st.chatId, msgId);
+    if (!supplyMatchSetPieces_(st.match, st.pendingN, ps.value, null)) {
+      supplyTgSend_(st.chatId, 'Не получилось принять ответ. Напишите число или /cancel.');
+      return;
+    }
+    st.pendingSuggest = null;
+    supplyFlowAdvance_(st);
+    return;
+  }
 
   if (action === 'cancel') {
     if (st.step !== 'confirm') return;
@@ -493,11 +514,44 @@ function supplyFlowOnText_(chatId, msg) {
   supplyTgSend_(chatId, 'Пришлите фото накладной или PDF чека.');
 }
 
-/** Вопрос сотруднику по позиции с режимом «ввод штук» / «спросить …» / «банки». */
-function supplyAskText_(l) {
+/**
+ * Вес (объём) одной упаковки из названия в единице склада: «Кетчуп 2кг*6шт» -> 2, «Соус 500 г» -> 0,5 (для кг).
+ * Склад в кг: кг или г; склад в л: л или мл. Нет веса в названии — null.
+ */
+function supplyPackWeightFromName_(name, unit) {
+  var u = String(unit || '').trim().toLowerCase();
+  if (u !== 'кг' && u !== 'л') return null;
+  var re = /(\d+(?:[.,]\d+)?)\s*(кг|kg|гр|г|g|л|l|мл|ml)(?![a-zа-яё])/gi;
+  var m;
+  while ((m = re.exec(String(name || ''))) !== null) {
+    var v = Number(m[1].replace(',', '.'));
+    var k = m[2].toLowerCase();
+    if (!(v > 0)) continue;
+    if (u === 'кг' && (k === 'кг' || k === 'kg')) return v;
+    if (u === 'кг' && (k === 'г' || k === 'гр' || k === 'g')) return v / 1000;
+    if (u === 'л' && (k === 'л' || k === 'l')) return v;
+    if (u === 'л' && (k === 'мл' || k === 'ml')) return v / 1000;
+  }
+  return null;
+}
+
+/** Подсказка для «спросить количество»: {weight, total} (вес пачки из названия × количество в накладной) или null. */
+function supplyAskSuggest_(l) {
+  if (!l || !l.entry || l.entry.mode !== SUPPLY_CONST.MODE_ASK_QTY || !l.item || !(l.item.qty > 0)) return null;
+  var w = supplyPackWeightFromName_(l.docName || l.name, l.entry.unit);
+  if (!w) return null;
+  return { weight: w, total: Math.round(w * l.item.qty * 1000) / 1000 };
+}
+
+/** Вопрос сотруднику по позиции с режимом «ввод штук» / «спросить …» / «банки». sug — подсказка по названию (необязательно). */
+function supplyAskText_(l, sug) {
   var mode = l.entry.mode;
   var head = '«' + supplyEsc_(l.name) + '»: ' + supplyFmtNum_(l.item.qty) + (l.item.unit ? ' ' + supplyEsc_(l.item.unit) : '') + '. ';
   var u = supplyEsc_(l.entry.unit || '');
+  if (mode === SUPPLY_CONST.MODE_ASK_QTY && sug) {
+    return head + '\nВ одной пачке ' + supplyFmtNum_(sug.weight) + ' ' + u + ' → всего ' + supplyFmtNum_(sug.total) + ' ' + u + '?\n' +
+      'Если верно — нажмите кнопку. Если нет — напишите, сколько ' + u + ' получили всего.';
+  }
   if (mode === SUPPLY_CONST.MODE_ASK_QTY) return head + 'Сколько ' + u + ' получили всего? Например: 5 или 2,5';
   if (mode === SUPPLY_CONST.MODE_ASK_PACK) return head + 'Сколько ' + u + ' в одной упаковке? Например: 100';
   if (mode === SUPPLY_CONST.MODE_JARS) return head + 'Чистый вес одной банки, ' + u + '? Например: 0,5\nЕсли банок не ' +
@@ -532,6 +586,7 @@ function supplyFlowOnPiecesText_(st, text) {
     supplyTgSend_(st.chatId, 'Не получилось принять ответ. Попробуйте ещё раз или /cancel.');
     return;
   }
+  st.pendingSuggest = null;
   supplyFlowAdvance_(st);
 }
 
