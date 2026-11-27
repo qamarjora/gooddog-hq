@@ -62,6 +62,20 @@ function supplySummaryText_(st) {
   return text.length > 4000 ? text.substring(0, 3990) + '\n…' : text;
 }
 
+/** Сообщение после записи: что именно принято на склад (сотрудник сверяет с накладной). */
+function supplyAcceptedText_(st) {
+  var lines = ['✅ Принято · ' + supplyFmtNum_(st.doc.total) + ' ₸'];
+  st.match.lines.forEach(function (l) {
+    if (l.status !== 'ready') return;
+    lines.push('• ' + supplyEsc_(l.name) + ' — ' + supplyFmtNum_(l.qtyWh) + (l.unit ? ' ' + supplyEsc_(l.unit) : ''));
+  });
+  var skipped = st.match.lines.filter(function (l) { return l.status === 'skip'; }).length;
+  if (skipped) lines.push('Не оприходовано (не считаем на складе): ' + skipped);
+  lines.push('Проверьте: если что-то записано не так — сообщите владельцу.');
+  var text = lines.join('\n');
+  return text.length > 4000 ? text.substring(0, 3990) + '\n…' : text;
+}
+
 /** Нумерованный список позиций документа — подсказка для правки («2 15,5»). */
 function supplyPositionsList_(st) {
   return st.match.lines.map(function (l) {

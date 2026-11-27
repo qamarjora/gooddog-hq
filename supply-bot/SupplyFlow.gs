@@ -178,6 +178,15 @@ function supplyFlowAdvance_(st) {
     supplyFlowDiscard_(st);
     return;
   }
+  // Новую позицию выбирает сам сотрудник (владелец получает короткое сообщение); владельцу — только если сотрудник
+  // нажал «Не знаю» или режим счёта не указан в каталоге. Новый поставщик — всегда владельцу.
+  if (next.type === 'item' && !supplyIsOwnerChat_(st.chatId) && st.itemOwnerN !== next.n) {
+    st.itemAsk = 'staff';
+    st.summaryNew = true;
+    supplyOwnerAskItem_(st, next.n, null);
+    return;
+  }
+  if (next.type === 'item') st.itemAsk = 'owner';
   if (!st.notified && !supplyIsOwnerChat_(st.chatId)) {
     supplyTgEdit_(st.chatId, st.msgId,
       '⏳ ' + (next.type === 'supplier' ? 'Новый поставщик' : 'Новая позиция') + ', передано владельцу');
@@ -279,6 +288,12 @@ function supplyFlowOnCallback_(cq) {
   var st = found.state;
   var isEmployee = String(chatId) === String(st.chatId);
 
+  // Новую позицию выбирает сотрудник: его кнопки по позиции обрабатываются тем же кодом, что и кнопки владельца.
+  var staffItemActions = ['dc', 'ic', 'ics', 'iown'];
+  if (isEmployee && st.itemAsk === 'staff' && staffItemActions.indexOf(action) !== -1) {
+    supplyOwnerOnCallback_(cq, st, action, arg);
+    return;
+  }
   var ownerActions = ['sp', 'spp', 'sps', 'spn', 'dc', 'ic', 'ics', 'isk', 'md', 'ocancel', 'sumok'];
   if (ownerActions.indexOf(action) !== -1) {
     if (supplyIsOwnerChat_(chatId)) supplyOwnerOnCallback_(cq, st, action, arg);
@@ -491,6 +506,7 @@ function supplyFlowOnText_(chatId, msg) {
 
   if (st) {
     if (st.step === 'pieces') return supplyFlowOnPiecesText_(st, text);
+    if (st.step === 'owner_item_search' && st.itemAsk === 'staff') return supplyOwnerAskItem_(st, st.pendingN, text);
     if (st.step === 'edit') return supplyFlowOnEditText_(st, text);
     if (st.step === 'disc_comment') {
       if (!text) {
@@ -508,7 +524,7 @@ function supplyFlowOnText_(chatId, msg) {
   }
 
   if (st && st.step.indexOf('owner_') === 0) {
-    supplyTgSend_(chatId, 'Документ ждёт ответа владельца.');
+    supplyTgSend_(chatId, st.itemAsk === 'staff' ? 'Выберите позицию кнопкой выше или нажмите «🔍 Другое».' : 'Документ ждёт ответа владельца.');
     return;
   }
   supplyTgSend_(chatId, 'Пришлите фото накладной или PDF чека.');

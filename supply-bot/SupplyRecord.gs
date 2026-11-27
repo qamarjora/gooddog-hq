@@ -438,7 +438,7 @@ function supplyFinalizeCore_(st, hasDisc, comment, deps) {
   var readyCount = supplyMatchReadyLines_(st.match).length;
   var empText = rec.posterError
     ? 'Передано владельцу'
-    : '✅ Принято · ' + supplyFmtNum_(st.doc.total) + ' ₸';
+    : supplyAcceptedText_(st);
   var sent = supplySendRetry_(function () { deps.send(st, empText); });
   res.employeeDelivered = sent.ok;
 

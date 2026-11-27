@@ -340,9 +340,13 @@ function supplyMatchSelfTest() {
   expect('чужой источник не сопоставляется', m6.entry === null && m6.candidates.length === 0);
 
   var rowsTwo = [row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый'),
-                 row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый 2', '', { row: 3 })];
+                 row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый 2', '', { row: 3, id: 99 })];
   var m7 = supplyDirMatch_(rowsTwo, 'Qazmeatproduct', 'Кунт полукопчёный вес малый', null);
-  expect('два нечётких кандидата — сомнение, записи нет', m7.entry === null && m7.candidates.length === 2);
+  expect('два нечётких кандидата на разные позиции — сомнение, записи нет', m7.entry === null && m7.candidates.length === 2);
+  var rowsSame = [row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый'),
+                  row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый 2', '', { row: 3 })];
+  var m7s = supplyDirMatch_(rowsSame, 'Qazmeatproduct', 'Кунт полукопчёный вес малый', null);
+  expect('два нечётких кандидата на одну позицию Poster — берётся без вопроса', m7s.entry !== null && m7s.how === 'fuzzy');
 
   var rowsOtherSku = [row('Qazmeatproduct Astana', KRUG, 'ГП000000099')];
   var m8 = supplyDirMatch_(rowsOtherSku, 'Qazmeatproduct', KRUG, 'ГП000000045');

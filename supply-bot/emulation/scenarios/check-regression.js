@@ -49,7 +49,7 @@ ok('1. Рэд Машин: сводка без ⚠️', st.step === 'confirm' && 
 ok('1. Рэд Машин: владельцу ничего до подтверждения', m.toOwner.length === 0);
 accept(st); m = take();
 ok('1. Рэд Машин: после ✅ сразу «✅ Принято · 90 312 ₸», без вопроса «Фактически всё совпало?»',
-  m.toEmp.length === 1 && m.toEmp[0].text === '✅ Принято · ' + ctx.supplyFmtNum_(90312) + ' ₸');
+  m.toEmp.length === 1 && m.toEmp[0].text.indexOf('✅ Принято · ' + ctx.supplyFmtNum_(90312) + ' ₸\n• ') === 0);
 ok('1. Рэд Машин: владельцу ничего (чистый документ)', m.toOwner.length === 0);
 const posted = faults.posterCalls[faults.posterCalls.length - 1].ingredient;
 const postedSum = posted.reduce((a, r) => a + r.num * r.sum, 0);
@@ -86,9 +86,24 @@ ok('5. цена ≈ +17% к последней (160 → 140 это −12%): бе
   st && !m.edits.concat(m.toEmp).some(x => x.text.indexOf('⚠️') !== -1) && m.toOwner.length === 0);
 accept(st); take();
 
-// 6. Незнакомая позиция — владельцу вопрос (исключение остаётся)
+// 6. Незнакомая позиция — выбирает сам сотрудник; «Не знаю» — вопрос владельцу
 day(5); mk('Хлебозавод', [{ name: 'Батон нарезной', qty: 10, unit: 'шт', price: 200, sum: 2000 }], 2000); photo('N1'); st = cur(); m = take();
-ok('6. новая позиция: вопрос владельцу, сотруднику «передано владельцу»', st && st.step === 'owner_item' && m.toOwner.length === 1);
+ok('6. новая позиция: вопрос сотруднику, владельцу ничего', st && st.step === 'owner_item' && st.itemAsk === 'staff' &&
+  m.toOwner.length === 0 && m.toEmp.some(x => x.text.indexOf('Новый товар в накладной') !== -1));
+tap('sup:iown:' + st.sid, 111, st.ownerMsgId); st = cur(); m = take();
+ok('6. «Не знаю» — вопрос уходит владельцу', st && st.itemAsk === 'owner' && st.step === 'owner_item' && m.toOwner.length === 1);
+ctx.supplyStateClear_('111'); take();
+
+day(5); mk('Хлебозавод', [{ name: 'Хлеб для хотдога большой', qty: 50, unit: 'шт', price: 120, sum: 6000 }], 6000); photo('N2'); st = cur(); take();
+tap('sup:ic:' + st.sid + ':i2', 111, st.ownerMsgId); st = cur(); m = take();
+ok('6. сотрудник выбрал позицию: владельцу одно короткое сообщение без кнопок, сотруднику сводка',
+  st && st.step === 'confirm' && m.toOwner.length === 1 && m.toOwner[0].text.indexOf('👤') !== -1 &&
+  m.toEmp.some(x => x.text.indexOf('Итого') !== -1));
+accept(st); m = take();
+ok('6. после записи сотруднику список принятых позиций', m.toEmp.length === 1 && m.toEmp[0].text.indexOf('• булочка для хот-дога — 50') !== -1);
+photo('N3'); take(); ctx.supplyStateClear_('111');
+mk('Хлебозавод', [{ name: 'Хлеб для хотдога большой', qty: 50, unit: 'шт', price: 120, sum: 6000 }], 6000); day(6); photo('N4'); st = cur(); m = take();
+ok('6. второй раз та же позиция — без вопросов', st && st.step === 'confirm' && m.toOwner.length === 0);
 ctx.supplyStateClear_('111'); take();
 
 // 7. Настоящая ошибка в накладной: сумма строк не равна итогу — ⚠️ и остановка записи

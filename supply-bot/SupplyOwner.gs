@@ -15,14 +15,39 @@ function supplyBtn_(s) {
   return s.length > 48 ? s.substring(0, 47) + '…' : s;
 }
 
-/** Отправка владельцу; предыдущий вопрос (его кнопки) гасится. */
+/** Новую позицию выбирает сотрудник (st.itemAsk = 'staff') или владелец. Чат, куда идут вопросы по позиции. */
+function supplyItemChat_(st) {
+  return st.itemAsk === 'staff' ? st.chatId : supplyOwnerChat_();
+}
+
+/** Имя сотрудника из листа «Сотрудники» (или ''). */
+function supplyStaffNameOf_(chatId) {
+  try {
+    var r = supplyStaffReadRows_().filter(function (x) { return String(x.chatId) === String(chatId); })[0];
+    return r && r.name ? r.name : '';
+  } catch (e) { return ''; }
+}
+
+/** Отправка вопроса (владельцу или — для новой позиции — сотруднику); предыдущий вопрос (его кнопки) гасится. */
 function supplyOwnerSend_(st, text, keyboard) {
-  var owner = supplyOwnerChat_();
-  if (st.ownerMsgId) supplyTgDropKeyboard_(owner, st.ownerMsgId);
-  var sent = supplyTgSend_(owner, text, keyboard ? { keyboard: keyboard } : {});
+  var chat = /^owner_item/.test(st.step) ? supplyItemChat_(st) : supplyOwnerChat_();
+  if (st.ownerMsgId) supplyTgDropKeyboard_(st.ownerMsgChat || supplyOwnerChat_(), st.ownerMsgId);
+  var sent = supplyTgSend_(chat, text, keyboard ? { keyboard: keyboard } : {});
   st.ownerMsgId = sent.message_id;
+  st.ownerMsgChat = chat;
   supplyStateSet_(st.chatId, st);
   return sent;
+}
+
+/** Сотрудник сам выбрал позицию — владельцу короткое сообщение без кнопок (ошибки отправки не ломают сценарий). */
+function supplyItemNotifyOwner_(st, docName, how) {
+  if (st.itemAsk !== 'staff') return;
+  var who = supplyStaffNameOf_(st.chatId) || ('чат ' + st.chatId);
+  try {
+    supplyTgSend_(supplyOwnerChat_(), supplyDocHeader_(st.doc) + '\n👤 ' + supplyEsc_(who) + ': «' + supplyEsc_(docName) + '» → ' + supplyEsc_(how));
+  } catch (e) {
+    console.error('supplyItemNotifyOwner_: ' + supplySanitizeSecrets_(e.message));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -100,20 +125,28 @@ function supplyOwnerAskItem_(st, n, searchText) {
   cands.forEach(function (c) {
     kb.push([{ text: supplyBtn_(c.name + ' (' + c.unit + ') ' + supplyKindMark_(c.kind)), callback_data: 'sup:ic:' + st.sid + ':' + c.uid }]);
   });
-  kb.push([
-    { text: '🔍 Другое', callback_data: 'sup:ics:' + st.sid },
-    { text: '🚫 Не оприходовать', callback_data: 'sup:isk:' + st.sid }
-  ]);
-  kb.push([{ text: '❌ Отменить документ', callback_data: 'sup:ocancel:' + st.sid }]);
+  var staff = st.itemAsk === 'staff';
+  if (staff) {
+    // Сотруднику: похожие позиции, поиск и «не знаю» (решит владелец). «Не оприходовать» и отмена — только у владельца.
+    kb.push([{ text: '🔍 Другое', callback_data: 'sup:ics:' + st.sid }]);
+    kb.push([{ text: '❓ Не знаю — спросить владельца', callback_data: 'sup:iown:' + st.sid }]);
+  } else {
+    kb.push([
+      { text: '🔍 Другое', callback_data: 'sup:ics:' + st.sid },
+      { text: '🚫 Не оприходовать', callback_data: 'sup:isk:' + st.sid }
+    ]);
+    kb.push([{ text: '❌ Отменить документ', callback_data: 'sup:ocancel:' + st.sid }]);
+  }
 
   // Коротко: что за позиция и что сделать. Диагностика сопоставления — только в логах (supplyOwnerDiagText_).
   var text = supplyDocHeader_(st.doc) + '\n🆕 «' + supplyEsc_(line.docName) + '» — ' +
     supplyFmtNum_(line.item.qty) + (line.item.unit ? ' ' + supplyEsc_(line.item.unit) : '') +
     (searchText ? '\nПоиск: «' + supplyEsc_(searchText) + '»' : '') +
     (line.onlyIngredients ? '\nТолько ингредиенты (слово «' + supplyEsc_(line.exceptionWord) + '»)' : '') +
-    (kb.length > 3 ? '\nНовый товар в накладной. Выберите, как он называется у нас на складе' +
+    (kb.length > (staff ? 2 : 3) ? '\nНовый товар в накладной. Выберите, как он называется у нас на складе' +
       (dirCands.length ? ' (★ — уже встречался раньше)' : '') + ', или нажмите «🔍 Другое».'
-      : '\nНовый товар в накладной. Похожего на складе не нашёл — нажмите «🔍 Другое» и напишите, как он называется у нас (например: помидор).');
+      : '\nНовый товар в накладной. Похожего на складе не нашёл — нажмите «🔍 Другое» и напишите, как он называется у нас (например: помидор).') +
+    (staff ? '\nНе уверены — нажмите «❓ Не знаю».' : '');
   if (!searchText) console.log('Новая позиция, диагностика:\n' + supplyOwnerDiagText_(st, line));
   supplyOwnerSend_(st, text, kb);
 }
@@ -139,9 +172,11 @@ function supplyOwnerSaveItem_(st, n, ing, mode, coef, mid) {
   var how = mode === SUPPLY_CONST.MODE_SKIP ? 'не оприходовать'
     : ing.name + ' ' + supplyKindMark_(ing.kind) + ' (' + ing.unit + '), ' + mode + (mode === SUPPLY_CONST.MODE_COEF ? ' ×' + supplyFmtNum_(coef) : '');
   var text = supplyDocHeader_(st.doc) + '\n✅ «' + supplyEsc_(line.docName) + '» → ' + supplyEsc_(how);
-  var owner = supplyOwnerChat_();
-  if (mid) supplyTgEdit_(owner, mid, text);
-  else supplyTgSend_(owner, text);
+  var chat = supplyItemChat_(st);
+  if (mid) supplyTgEdit_(chat, mid, text);
+  else supplyTgSend_(chat, text);
+  supplyItemNotifyOwner_(st, line.docName, mode === SUPPLY_CONST.MODE_SKIP ? 'не оприходовать' : ing.name);
+  st.itemAsk = null;
 
   st.ownerMsgId = null;
   st.pendingN = null;
@@ -157,6 +192,20 @@ function supplyOwnerSaveItem_(st, n, ing, mode, coef, mid) {
 function supplyOwnerOnCallback_(cq, st, action, arg) {
   var owner = supplyOwnerChat_();
   var mid = cq.message.message_id;
+  var itemChat = supplyItemChat_(st);
+  var byStaff = st.itemAsk === 'staff';
+
+  // Сотрудник не знает, что это за позиция — вопрос уходит владельцу.
+  if (action === 'iown') {
+    if (st.step !== 'owner_item' || !byStaff) return;
+    supplyTgEdit_(st.chatId, mid, supplyDocHeader_(st.doc) + '\n⏳ «' + supplyEsc_(st.match.lines[st.pendingN - 1].docName) +
+      '» — передано владельцу');
+    st.ownerMsgId = null;
+    st.itemAsk = 'owner';
+    st.itemOwnerN = st.pendingN;
+    supplyOwnerAskItem_(st, st.pendingN, null);
+    return;
+  }
 
   if (action === 'ocancel') {
     supplyTgEdit_(owner, mid, supplyDocHeader_(st.doc) + '\n❌ Документ отменён');
@@ -224,8 +273,10 @@ function supplyOwnerOnCallback_(cq, st, action, arg) {
     var cand = (cl.cands || [])[Number(arg)];
     if (!cand) return;
     supplyDirAdopt_(cand.row, st.doc.source, cl.docName, cl.sku);
-    supplyTgEdit_(owner, mid, supplyDocHeader_(st.doc) + '\n✅ «' + supplyEsc_(cl.docName) + '» → ' +
-      supplyEsc_(cand.posterName || cand.name) + ' (по справочнику)');
+    supplyTgEdit_(itemChat, mid, supplyDocHeader_(st.doc) + '\n✅ «' + supplyEsc_(cl.docName) + '» → ' +
+      supplyEsc_(cand.posterName || cand.name) + (byStaff ? '' : ' (по справочнику)'));
+    supplyItemNotifyOwner_(st, cl.docName, cand.posterName || cand.name);
+    st.itemAsk = null;
     st.ownerMsgId = null;
     st.pendingN = null;
     st.match = supplyMatchDoc_(st.doc, st.match.lines);
@@ -236,11 +287,12 @@ function supplyOwnerOnCallback_(cq, st, action, arg) {
     if (st.step !== 'owner_item') return;
     st.step = 'owner_item_search';
     supplyStateSet_(st.chatId, st);
-    supplyTgSend_(owner, '🔍 Введите слово для поиска ингредиента в Poster.');
+    supplyTgSend_(itemChat, byStaff ? '🔍 Напишите, как этот товар называется у нас (например: помидор).'
+      : '🔍 Введите слово для поиска ингредиента в Poster.');
     return;
   }
   if (action === 'isk') {
-    if (st.step !== 'owner_item') return;
+    if (st.step !== 'owner_item' || byStaff) return;
     supplyOwnerSaveItem_(st, st.pendingN, null, SUPPLY_CONST.MODE_SKIP, null, mid);
     return;
   }
@@ -248,7 +300,7 @@ function supplyOwnerOnCallback_(cq, st, action, arg) {
     if (st.step !== 'owner_item') return;
     var ing = supplyPosterCatalogFind_(String(arg)); // uid: «i12» — ингредиент, «p345» — товар
     if (!ing) {
-      supplyTgSend_(owner, 'Позиция не найдена в справочнике Poster. Выберите другую.');
+      supplyTgSend_(itemChat, 'Позиция не найдена в справочнике Poster. Выберите другую.');
       return;
     }
     var line = st.match.lines[st.pendingN - 1];
@@ -266,6 +318,16 @@ function supplyOwnerOnCallback_(cq, st, action, arg) {
       // Товар — всегда «прямо», коэффициент 1, шт; у ингредиента при совпадении единиц — тоже без лишних вопросов.
       // Единицы совпадают — режим «прямо» без лишних вопросов.
       supplyOwnerSaveItem_(st, st.pendingN, ing, SUPPLY_CONST.MODE_DIRECT, 1, mid);
+      return;
+    }
+    if (byStaff) {
+      // Как считать эту позицию, в каталоге не указано — решает владелец (сотруднику вопрос о пересчёте не задаём).
+      supplyTgEdit_(st.chatId, mid, supplyDocHeader_(st.doc) + '\n⏳ «' + supplyEsc_(line.docName) + '» → ' + supplyEsc_(ing.name) +
+        ' — уточняю у владельца, как считать');
+      st.ownerMsgId = null;
+      st.itemAsk = 'owner';
+      st.itemOwnerN = st.pendingN;
+      supplyOwnerAskItem_(st, st.pendingN, ing.name);
       return;
     }
     st.pendingIng = ing;
@@ -304,10 +366,11 @@ function supplyOwnerOnCallback_(cq, st, action, arg) {
 
 /** Документ, который ждёт текстового ответа владельца (поиск, коэффициент); own — состояние в чате владельца. */
 function supplyOwnerTextState_(own) {
-  if (own && SUPPLY_OWNER_TEXT_STEPS.indexOf(own.step) !== -1) return own;
+  if (own && SUPPLY_OWNER_TEXT_STEPS.indexOf(own.step) !== -1 && own.itemAsk !== 'staff') return own;
   var best = null;
   supplyStateAll_().forEach(function (x) {
     if (SUPPLY_OWNER_TEXT_STEPS.indexOf(x.state.step) === -1) return;
+    if (x.state.itemAsk === 'staff') return; // поиск ведёт сотрудник в своём чате
     if (!best || x.updated > best.updated) best = x;
   });
   return best ? best.state : null;

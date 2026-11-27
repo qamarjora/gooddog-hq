@@ -430,6 +430,12 @@ function supplyDirMatch_(rows, source, name, sku, sups) {
   });
   scored.sort(function (a, b) { return b.score - a.score; });
   if (scored.length === 1) return { entry: scored[0].entry, how: 'fuzzy', candidates: [] };
+  // Несколько похожих строк, но все ведут на одну позицию Poster (варианты названия одного товара) — без вопроса.
+  if (scored.length > 1 && scored[0].entry.id) {
+    var k0 = (scored[0].entry.ptype === 'товар' ? 'p' : 'i') + scored[0].entry.id + '|' + scored[0].entry.mode;
+    var same = scored.every(function (s) { return s.entry.id && ((s.entry.ptype === 'товар' ? 'p' : 'i') + s.entry.id + '|' + s.entry.mode) === k0; });
+    if (same) return { entry: scored[0].entry, how: 'fuzzy', candidates: [] };
+  }
   if (scored.length > 1) {
     return { entry: null, how: null, candidates: scored.map(function (s) { return s.entry; }) };
   }
