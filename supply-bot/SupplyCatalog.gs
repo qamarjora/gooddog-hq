@@ -121,7 +121,8 @@ function supplyCatalogRows_(rawIng, rawProducts, dirEntries, prev) {
     }).join('; ') + (known.length > 4 ? '; … ещё ' + (known.length - 4) : '');
 
     var saved = prev[x.kind + '|' + x.id] || {};
-    var label = saved.mode ? supplyCatalogLabelFromMode_(saved.mode) : (modes.length === 1 ? supplyCatalogLabelFromMode_(modes[0]) : '');
+    var label = saved.mode ? supplyCatalogLabelFromMode_(saved.mode)
+      : (saved.raw ? saved.raw : (modes.length === 1 ? supplyCatalogLabelFromMode_(modes[0]) : ''));
     var coef = saved.coef !== undefined && saved.coef !== '' ? saved.coef : (coefs.length === 1 ? coefs[0] : '');
     return [x.kind, x.id, x.name, x.cat, x.unit, label, coef, saved.note || '', knownText];
   });
@@ -134,10 +135,11 @@ function supplyCatalogReadPrev_(sh) {
   if (last < 2) return out;
   sh.getRange(2, 1, last - 1, SUPPLY_CATALOG_WIDTH).getValues().forEach(function (r) {
     var mode = supplyCatalogModeFromLabel_(r[5]);
+    var raw = String(r[5] || '').trim(); // подпись, которой нет в списке, при повторной выгрузке не теряется
     var coef = r[6] === '' ? '' : supplyNum_(r[6]);
     var note = String(r[7] || '').trim();
-    if (!mode && (coef === '' || coef === null) && !note) return;
-    out[String(r[0]) + '|' + Number(r[1])] = { mode: mode, coef: coef === null ? '' : coef, note: note };
+    if (!mode && !raw && (coef === '' || coef === null) && !note) return;
+    out[String(r[0]) + '|' + Number(r[1])] = { mode: mode, raw: raw, coef: coef === null ? '' : coef, note: note };
   });
   return out;
 }
