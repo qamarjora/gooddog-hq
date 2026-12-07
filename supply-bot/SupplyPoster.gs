@@ -347,7 +347,14 @@ function supplySuggestIn_(catalog, text, limit, opts) {
 
 /** То же по общему справочнику Poster (ингредиенты и товары). */
 function supplyPosterSuggest_(text, limit, opts) {
-  return supplySuggestIn_(supplyPosterCatalog_(false), text, limit, opts);
+  var res = supplySuggestIn_(supplyPosterCatalog_(false), text, limit, opts);
+  // Ищут вручную и ничего не нашли — возможно, позицию только что добавили в Poster, а список в кеше (до 6 ч) старый:
+  // обновляем список из Poster и ищем ещё раз.
+  if (!res.length && opts && opts.refreshIfEmpty) {
+    try { res = supplySuggestIn_(supplyPosterCatalog_(true), text, limit, opts); }
+    catch (e) { console.error('supplyPosterSuggest_: не удалось обновить список Poster: ' + supplySanitizeSecrets_(e.message)); }
+  }
+  return res;
 }
 
 // ---------------------------------------------------------------------------

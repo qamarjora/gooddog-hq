@@ -106,7 +106,7 @@ function supplyOwnerDiagText_(st, line) {
 function supplyOwnerAskItem_(st, n, searchText) {
   var line = st.match.lines[n - 1];
   var cands = supplyPosterSuggest_(searchText || line.docName, searchText ? 8 : 5,
-    line.onlyIngredients ? { onlyKind: 'ингредиент' } : undefined); // слово-исключение (швепс…) — только ингредиенты
+    { onlyKind: line.onlyIngredients ? 'ингредиент' : undefined, refreshIfEmpty: !!searchText }); // слово-исключение (швепс…) — только ингредиенты
 
   st.step = 'owner_item';
   st.pendingN = n;
@@ -145,7 +145,9 @@ function supplyOwnerAskItem_(st, n, searchText) {
     (line.onlyIngredients ? '\nТолько ингредиенты (слово «' + supplyEsc_(line.exceptionWord) + '»)' : '') +
     (kb.length > (staff ? 2 : 3) ? '\nНовый товар в накладной. Выберите, как он называется у нас на складе' +
       (dirCands.length ? ' (★ — уже встречался раньше)' : '') + ', или нажмите «🔍 Другое».'
-      : '\nНовый товар в накладной. Похожего на складе не нашёл — нажмите «🔍 Другое» и напишите, как он называется у нас (например: помидор).') +
+      : (searchText
+        ? '\nПо слову «' + supplyEsc_(searchText) + '» в Poster ничего не нашёл. Попробуйте одно слово (например: чеснок) через «🔍 Другое».'
+        : '\nНовый товар в накладной. Похожего на складе не нашёл — нажмите «🔍 Другое» и напишите, как он называется у нас (например: помидор).')) +
     (staff ? '\nНе уверены — нажмите «❓ Не знаю».' : '');
   if (!searchText) console.log('Новая позиция, диагностика:\n' + supplyOwnerDiagText_(st, line));
   supplyOwnerSend_(st, text, kb);
