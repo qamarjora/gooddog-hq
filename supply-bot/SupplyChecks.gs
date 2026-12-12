@@ -3,8 +3,9 @@
  * подтверждение они не блокируют.
  *
  *  - supplyChecksDoc_(doc): арифметика документа (кол-во × цена = сумма строки; сумма строк = итог);
- *  - supplyChecksLines_(lines): цена ±25% от последней, диапазон количества (×3 / ÷3 с 3-й поставки),
- *    вес на штуку ±15% для режима «ввод штук»;
+ *  - supplyChecksPrice_(lines): цена за единицу изменилась больше чем на 15% и больше чем на 50 ₸ (только владельцу);
+ *  - supplyChecksWeight_(lines): вес на штуку ±15% для режима «ввод штук» (видит и сотрудник);
+ *  - количество не проверяется: заказывают каждый раз по-разному;
  *  - supplyChecksAll_(doc, lines): всё вместе.
  *
  * Строка для supplyChecksLines_ (собирается при сопоставлении со справочником):
@@ -73,46 +74,47 @@ function supplyLineUnitPrice_(item) {
   return null;
 }
 
-/** Проверки по строкам со справочником. Пустой массив, если замечаний нет. */
-function supplyChecksLines_(lines) {
+/** Цена за единицу склада против последней: больше чем на PRICE_TOL и больше чем на PRICE_MIN_DIFF ₸. */
+function supplyChecksPrice_(lines) {
   var warns = [];
-
   lines.forEach(function (ln) {
     var e = ln.entry;
     if (!e) return;
-    var label = ln.n + '. ' + supplyShortName_(ln.name);
-
-    // 1) Цена за единицу склада против последней (±PRICE_TOL). Если пересчёта нет — цена по документу.
     var price = (ln.unitPriceWh !== null && ln.unitPriceWh !== undefined) ? ln.unitPriceWh : supplyLineUnitPrice_(ln.item);
-    if (price !== null && e.price !== null && e.price > 0) {
-      var dev = (price - e.price) / e.price;
-      if (Math.abs(dev) > SUPPLY_CONST.PRICE_TOL + 1e-9) {
-        warns.push(label + ': цена ' + supplyFmtPrice4_(price) + ' ₸ (была ' + supplyFmtPrice4_(e.price) +
-          ', ' + supplyPct_(dev) + ')');
-      }
-    }
-
-    // 2) Диапазон количества (в единицах склада), только с 3-й поставки.
-    if (ln.qtyWh !== null && ln.qtyWh !== undefined && e.count >= SUPPLY_CONST.QTY_MIN_DELIVERIES &&
-        e.avg !== null && e.avg > 0) {
-      var f = SUPPLY_CONST.QTY_FACTOR;
-      if (ln.qtyWh > e.avg * f + 1e-9 || ln.qtyWh < e.avg / f - 1e-9) {
-        warns.push(label + ': количество ' + supplyFmtNum_(ln.qtyWh) + (ln.unit ? ' ' + ln.unit : '') +
-          ' при обычном ~' + supplyFmtNum_(e.avg));
-      }
-    }
-
-    // 3) Вес на штуку (режим «ввод штук»), ±PIECE_WEIGHT_TOL от сохранённого. Первая поставка — без сравнения.
-    if (e.mode === SUPPLY_CONST.MODE_PIECES && ln.weightPerPiece !== null && ln.weightPerPiece !== undefined &&
-        e.weight !== null && e.weight > 0) {
-      var wd = (ln.weightPerPiece - e.weight) / e.weight;
-      if (Math.abs(wd) > SUPPLY_CONST.PIECE_WEIGHT_TOL + 1e-9) {
-        warns.push(label + ': вес на штуку ' + supplyFmtNum_(ln.weightPerPiece) + ' (обычно ' +
-          supplyFmtNum_(e.weight) + ', ' + supplyPct_(wd) + ')');
-      }
+    if (price === null || e.price === null || !(e.price > 0)) return;
+    var dev = (price - e.price) / e.price;
+    if (Math.abs(dev) > SUPPLY_CONST.PRICE_TOL + 1e-9 && Math.abs(price - e.price) > SUPPLY_CONST.PRICE_MIN_DIFF + 1e-9) {
+      warns.push(ln.n + '. ' + supplyShortName_(ln.name) + ': цена ' + supplyFmtPrice4_(price) + ' ₸ (была ' +
+        supplyFmtPrice4_(e.price) + ', ' + supplyPct_(dev) + ')');
     }
   });
   return warns;
+}
+
+/** Вес на штуку (режим «ввод штук»), ±PIECE_WEIGHT_TOL от сохранённого. Первая поставка — без сравнения. */
+function supplyChecksWeight_(lines) {
+  var warns = [];
+  lines.forEach(function (ln) {
+    var e = ln.entry;
+    if (!e || e.mode !== SUPPLY_CONST.MODE_PIECES || ln.weightPerPiece === null || ln.weightPerPiece === undefined ||
+        e.weight === null || !(e.weight > 0)) return;
+    var wd = (ln.weightPerPiece - e.weight) / e.weight;
+    if (Math.abs(wd) > SUPPLY_CONST.PIECE_WEIGHT_TOL + 1e-9) {
+      warns.push(ln.n + '. ' + supplyShortName_(ln.name) + ': вес на штуку ' + supplyFmtNum_(ln.weightPerPiece) +
+        ' (обычно ' + supplyFmtNum_(e.weight) + ', ' + supplyPct_(wd) + ')');
+    }
+  });
+  return warns;
+}
+
+/** Проверки по строкам со справочником (цена + вес на штуку). Пустой массив, если замечаний нет. */
+function supplyChecksLines_(lines) {
+  return supplyChecksPrice_(lines).concat(supplyChecksWeight_(lines));
+}
+
+/** Что видит сотрудник в сводке: ошибки чтения накладной (арифметика) и вес на штуку — то, что можно сверить с бумагой. */
+function supplyChecksStaff_(doc, lines) {
+  return supplyChecksDoc_(doc).concat(supplyChecksWeight_(lines || []));
 }
 
 /** Все предупреждения для сводки. */
@@ -137,26 +139,28 @@ function supplyChecksSelfTest() {
     return base;
   }
 
-  expect('цена +24% — без замечаний', supplyChecksLines_([line({ item: { qty: 10, price: 124, sum: 1240 } })]).length === 0);
-  expect('цена +11% — теперь без замечаний (допуск ±25%)', supplyChecksLines_([line({ item: { qty: 10, price: 111, sum: 1110 } })]).length === 0);
-  expect('цена +26% — ⚠️', supplyChecksLines_([line({ item: { qty: 10, price: 126, sum: 1260 } })]).length === 1);
-  expect('цена −30% — ⚠️', supplyChecksLines_([line({ item: { qty: 10, price: 70, sum: 700 } })]).length === 1);
+  expect('цена +14% — без замечаний', supplyChecksLines_([line({ item: { qty: 10, price: 114, sum: 1140 } })]).length === 0);
+  expect('цена +40%, но всего +40 ₸ — без замечаний (порог 50 ₸)', supplyChecksLines_([line({ item: { qty: 10, price: 140, sum: 1400 } })]).length === 0);
+  expect('цена 1000 → 1100 (+10%, +100 ₸) — без замечаний (порог 15%)', supplyChecksLines_([line({ item: { qty: 1, price: 1100, sum: 1100 }, entry: { price: 1000, count: 5, avg: 1, weight: null, mode: 'прямо' } })]).length === 0);
+  expect('цена +60% и +60 ₸ — ⚠️', supplyChecksLines_([line({ item: { qty: 10, price: 160, sum: 1600 } })]).length === 1);
+  expect('цена 1000 → 700 (−30%) — ⚠️', supplyChecksLines_([line({ item: { qty: 1, price: 700, sum: 700 }, entry: { price: 1000, count: 5, avg: 1, weight: null, mode: 'прямо' } })]).length === 1);
   expect('нет последней цены — без замечаний',
     supplyChecksLines_([line({ entry: { price: null, count: 5, avg: 10, weight: null, mode: 'прямо' } })]).length === 0);
   expect('цена из суммы, если price нет',
-    supplyChecksLines_([line({ item: { qty: 10, price: null, sum: 1300 } })]).length === 1);
+    supplyChecksLines_([line({ item: { qty: 10, price: null, sum: 1600 } })]).length === 1);
 
   // Цена сравнивается за единицу склада (литр), а не за штуку документа.
   expect('цена за единицу склада: 55,6 ₸/л против 61 — в допуске, хотя 50 ₸/шт против 61 не в допуске',
     supplyChecksLines_([line({ item: { qty: 10, price: 50, sum: 500 }, unitPriceWh: 500 / 9, qtyWh: 9,
       entry: { price: 61, count: 5, avg: 9, weight: null, mode: 'коэффициент' } })]).length === 0);
-  expect('цена за единицу склада: 80 ₸/л против 61 (+31%) — ⚠️',
-    supplyChecksLines_([line({ item: { qty: 10, price: 72, sum: 720 }, unitPriceWh: 80, qtyWh: 9,
-      entry: { price: 61, count: 5, avg: 9, weight: null, mode: 'коэффициент' } })]).length === 1);
+  expect('цена за единицу склада: 800 ₸/л против 610 (+31%) — ⚠️',
+    supplyChecksLines_([line({ item: { qty: 10, price: 720, sum: 7200 }, unitPriceWh: 800, qtyWh: 9,
+      entry: { price: 610, count: 5, avg: 9, weight: null, mode: 'коэффициент' } })]).length === 1);
 
   expect('количество в диапазоне ×3', supplyChecksLines_([line({ qtyWh: 30 })]).length === 0);
-  expect('количество >×3 — ⚠️', supplyChecksLines_([line({ qtyWh: 31 })]).length === 1);
-  expect('количество <÷3 — ⚠️', supplyChecksLines_([line({ qtyWh: 3 })]).length === 1);
+  expect('количество ×10 — без замечаний (количество не проверяется)', supplyChecksLines_([line({ qtyWh: 100 })]).length === 0);
+  expect('количество ÷10 — без замечаний', supplyChecksLines_([line({ qtyWh: 1 })]).length === 0);
+  expect('сотруднику цены не показываются', supplyChecksStaff_({ items: [{ qty: 10, price: 160, sum: 1600 }], total: 1600 }, [line({ item: { qty: 10, price: 160, sum: 1600 } })]).length === 0);
   expect('до 3-й поставки диапазон не проверяется',
     supplyChecksLines_([line({ qtyWh: 100, entry: { price: 100, count: 2, avg: 10, weight: null, mode: 'прямо' } })]).length === 0);
 

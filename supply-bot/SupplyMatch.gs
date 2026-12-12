@@ -233,6 +233,11 @@ function supplyMatchWarnings_(doc, match) {
   return supplyChecksAll_(doc, supplyMatchCheckLines_(match));
 }
 
+/** Предупреждения для сводки сотруднику (без цен — цены видит только владелец). */
+function supplyMatchStaffWarnings_(doc, match) {
+  return supplyChecksStaff_(doc, supplyMatchCheckLines_(match));
+}
+
 /** Единица -> каноническая подпись (шт / кг / л / г / мл) для сравнения единицы документа и склада. */
 function supplyUnitNorm_(u) {
   var s = String(u || '').toLowerCase().replace(/[.\s]/g, '');

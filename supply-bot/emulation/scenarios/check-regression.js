@@ -75,16 +75,20 @@ bread(120); photo('B4'); st = cur(); m = take();
 ok('4. второй документ в тот же день с той же суммой: вопрос про дубль', st && st.step === 'dup');
 tap('sup:dcancel:' + st.sid, 111, st.msgId); take();
 
-// 5. Скачок цены (+33%) — ⚠️ и сообщение владельцу; +17% — тихо
-day(3); bread(160); photo('B5'); st = cur(); m = take();
-ok('5. цена +33%: ⚠️ в сводке', st && m.edits.concat(m.toEmp).some(x => x.text.indexOf('⚠️') !== -1));
-ok('5. цена +33%: до подтверждения владельцу ничего не уходит, сотруднику — просьба проверить', m.toOwner.length === 0 && m.edits.concat(m.toEmp).some(x => x.text.indexOf('Проверьте строки с ⚠️') !== -1));
+// 5. Цена: предупреждение только если изменилась больше чем на 15% и больше чем на 50 ₸; сотрудник цен не видит, владельцу — после подтверждения
+const veg = (price) => mk('Овощи Базар', [{ name: 'Огурцы', qty: 10, unit: 'шт', price, sum: 10 * price }], 10 * price);
+day(3); veg(1000); photo('V1'); st = cur(); take(); accept(st); take();
+veg(1400); photo('V2'); st = cur(); m = take();
+ok('5. цена +40% (+400 ₸): сотруднику ⚠️ не показывается, владельцу до подтверждения ничего',
+  st && st.step === 'confirm' && !m.edits.concat(m.toEmp).some(x => x.text.indexOf('⚠️') !== -1) && m.toOwner.length === 0);
 accept(st); m = take();
-ok('5. цена +33%: после подтверждения владельцу одно сообщение «подтвердил, но есть странности»', m.toOwner.length === 1 && m.toOwner[0].text.indexOf('есть странности') !== -1 && m.toOwner[0].text.indexOf('+33%') !== -1);
-day(4); bread(140); photo('B6'); st = cur(); m = take();
-ok('5. цена ≈ +17% к последней (160 → 140 это −12%): без ⚠️ и без сообщения владельцу',
-  st && !m.edits.concat(m.toEmp).some(x => x.text.indexOf('⚠️') !== -1) && m.toOwner.length === 0);
-accept(st); take();
+ok('5. цена +40%: после подтверждения владельцу одно сообщение «есть странности», без заметки модели',
+  m.toOwner.length === 1 && m.toOwner[0].text.indexOf('есть странности') !== -1 && m.toOwner[0].text.indexOf('+40%') !== -1 &&
+  m.toOwner[0].text.indexOf('Заметка модели') === -1);
+veg(1300); photo('V3'); st = cur(); take(); accept(st); m = take();
+ok('5. цена −7%: владельцу тишина', m.toOwner.length === 0);
+mk('Хлебозавод', [{ name: 'Булочка для хот-дога', qty: 500, unit: 'шт', price: 160, sum: 80000 }], 80000); day(4); photo('B6'); st = cur(); take(); accept(st); m = take();
+ok('5. количество ×10 и цена +40 ₸ (+33%, меньше 50 ₸): владельцу тишина', m.toOwner.length === 0);
 
 // 6. Незнакомая позиция — выбирает сам сотрудник; «Не знаю» — вопрос владельцу
 day(5); mk('Хлебозавод', [{ name: 'Батон нарезной', qty: 10, unit: 'шт', price: 200, sum: 2000 }], 2000); photo('N1'); st = cur(); m = take();

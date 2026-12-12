@@ -37,6 +37,13 @@ function supplyDocHeader_(doc) {
   return head;
 }
 
+/** « · 5 784 ₸» — сумма строки как в накладной (или пусто, если суммы нет). */
+function supplyLineSumText_(l) {
+  var sum = l.item && l.item.sum !== null && l.item.sum !== undefined ? l.item.sum
+    : (l.item && l.item.qty !== null && l.item.price !== null && l.item.price !== undefined ? l.item.qty * l.item.price : null);
+  return sum === null || sum === undefined ? '' : ' · ' + supplyFmtNum_(Math.round(sum * 100) / 100) + ' ₸';
+}
+
 /** Сводка по состоянию документа (st.doc + st.match). */
 function supplySummaryText_(st) {
   var doc = st.doc;
@@ -46,12 +53,13 @@ function supplySummaryText_(st) {
     if (l.status !== 'ready') return; // «пропускать» и неготовые в сводку не попадают
     lines.push(supplyEsc_(l.name) + ' — ' + supplyFmtNum_(l.qtyWh) + (l.unit ? ' ' + supplyEsc_(l.unit) : '') +
       (l.packQty ? ' (' + supplyFmtNum_(l.item.qty) + ' × ' + supplyFmtNum_(l.packQty) + ')' : '') +
+      supplyLineSumText_(l) +
       (l.rule && supplyIsDryRun_() ? ' (по правилу)' : '')); // пометка — только в режиме проверки
   });
 
   lines.push('Итого ' + supplyFmtNum_(doc.total) + ' ₸');
 
-  var warns = supplyMatchWarnings_(doc, st.match);
+  var warns = supplyMatchStaffWarnings_(doc, st.match);
   if (warns.length) {
     lines.push('');
     warns.forEach(function (w) { lines.push('⚠️ ' + supplyEsc_(w)); });
@@ -67,7 +75,7 @@ function supplyAcceptedText_(st) {
   var lines = ['✅ Принято · ' + supplyFmtNum_(st.doc.total) + ' ₸'];
   st.match.lines.forEach(function (l) {
     if (l.status !== 'ready') return;
-    lines.push('• ' + supplyEsc_(l.name) + ' — ' + supplyFmtNum_(l.qtyWh) + (l.unit ? ' ' + supplyEsc_(l.unit) : ''));
+    lines.push('• ' + supplyEsc_(l.name) + ' — ' + supplyFmtNum_(l.qtyWh) + (l.unit ? ' ' + supplyEsc_(l.unit) : '') + supplyLineSumText_(l));
   });
   var skipped = st.match.lines.filter(function (l) { return l.status === 'skip'; }).length;
   if (skipped) lines.push('Не оприходовано (не считаем на складе): ' + skipped);

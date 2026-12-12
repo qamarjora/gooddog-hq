@@ -238,8 +238,7 @@ function supplyFlowReportToOwner_(st, warns) {
   if (!reasons.length) return;
   console.log('Повод для сообщения владельцу по ' + label + ': ' + reasons.join(' | '));
 
-  var lines = reasons.slice();
-  if (doc.notes) lines.push('Заметка модели: ' + doc.notes);
+  var lines = reasons.slice(); // заметка модели — только в лог (длинный технический текст владельцу не нужен)
   var who = '';
   try {
     var staff = supplyStaffReadRows_().filter(function (r) { return String(r.chatId) === String(st.chatId); })[0];

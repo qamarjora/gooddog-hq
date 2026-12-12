@@ -338,7 +338,7 @@ function supplyProductsSelfTest() {
     { rule: rv.rule });
   expect('строка по правилу готова (режим «прямо», 24 шт), в сводке «(по правилу)»',
     ruleLine.status === 'ready' && ruleLine.qtyWh === 24 && ruleLine.rule.word === 'cola' &&
-    supplySummaryText_({ doc: { source: 'Магнум', doc_type: 'receipt', total: 7488, items: [] }, match: { lines: [ruleLine] }, dupWarn: '' }).indexOf('Напитки — 24 шт (по правилу)') !== -1);
+    supplySummaryText_({ doc: { source: 'Магнум', doc_type: 'receipt', total: 7488, items: [] }, match: { lines: [ruleLine] }, dupWarn: '' }).indexOf('Напитки — 24 шт · ' + supplyFmtNum_(7488) + ' ₸ (по правилу)') !== -1);
   expect('строка исключения несёт признак «только ингредиенты»',
     supplyMatchBuildLine_(1, { name: 'Швепс', qty: 1, unit: 'шт', price: 1, sum: 1 }, null, undefined, [], { onlyIngredients: true, exceptionWord: 'швепс' }).onlyIngredients === true);
   expect('сохранение правила в справочник один раз: row проставляется, повторно не создаётся', (function () {
