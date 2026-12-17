@@ -512,6 +512,10 @@ function supplyDirUpsert_(fields) {
   var row;
   if (existing) {
     row = existing.row;
+    // Позицию переназначили на другую позицию Poster — старая привязка-синоним больше не действует.
+    if (fields.id !== undefined && fields.id !== null && String(existing.id || '') !== String(fields.id) && existing.synonym) {
+      sh.getRange(row, SUPPLY_DIR_COL.SYN).setValue('');
+    }
     Object.keys(map).forEach(function (k) {
       if (fields[k] !== undefined) {
         sh.getRange(row, map[k]).setValue(fields[k] === null ? '' : fields[k]);

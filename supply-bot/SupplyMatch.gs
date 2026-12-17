@@ -166,6 +166,8 @@ function supplyMatchDoc_(doc, prevLines) {
   var lines = doc.items.map(function (item, i) {
     var n = i + 1;
     var m = supplyDirMatch_(rows, doc.source, item.name, item.sku, sups);
+    // «Исправить → Другая позиция склада»: сопоставление из справочника не берём, спрашиваем заново.
+    if (item.reassign) m = { entry: null, how: 'reassign', candidates: [] };
     var entry = m.entry;
     // Первое успешное сопоставление по названию: запоминаем артикул документа в справочнике.
     if (entry && m.how !== 'sku' && item.sku && !entry.sku) {
@@ -174,7 +176,7 @@ function supplyMatchDoc_(doc, prevLines) {
     }
     var prev = prevByN[n] || {};
     // Справочника накладных нет — слово-исключение → правила по ключевым словам → вопрос владельцу.
-    var res = entry || m.candidates.length ? { entry: entry, rule: null, onlyIngredients: false, exceptionWord: '' }
+    var res = entry || m.candidates.length || item.reassign ? { entry: entry, rule: null, onlyIngredients: false, exceptionWord: '' }
       : supplyResolveItemEntry_(m, item, doc.source, prev.forceAsk, getRules(), getCatalog);
     return supplyMatchBuildLine_(n, item, supplyCatalogApply_(res.entry, catalogAnswers), prev.pieces, m.candidates.map(supplyCandSnapshot_),
       { rule: res.rule, onlyIngredients: res.onlyIngredients, exceptionWord: res.exceptionWord, forceAsk: prev.forceAsk, jars: prev.jars });

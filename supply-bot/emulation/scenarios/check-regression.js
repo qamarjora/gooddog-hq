@@ -6,14 +6,17 @@ let uid = 0, fails = 0, total = 0;
 function upd(u) { u.update_id = ++uid; try { return ctx.supplyProcessUpdate_(u); } catch (e) { console.log('THROWN', e.stack); fails++; } }
 const cur = () => ctx.supplyStateGet_('111');
 const tap = (data, from, mid) => upd({ callback_query: { id: 'c' + (++uid), data, from: { id: from }, message: { message_id: mid, chat: { id: from } } } });
+const say = (t) => upd({ message: { message_id: ++uid, chat: { id: 111, type: 'private' }, from: { id: 111 }, text: t } });
 const photo = (u) => upd({ message: { message_id: ++uid, chat: { id: 111, type: 'private' }, photo: [{ file_id: 'f' + u, file_unique_id: u, width: 900, height: 700 }] } });
 function ok(name, cond) { total++; if (!cond) fails++; console.log((cond ? 'OK   ' : 'FAIL ') + name); }
 // Сообщения за шаг: новые (sendMessage) по адресатам и правки.
 function take() {
-  const msgs = sent.filter(s => s.method === 'sendMessage').map(s => ({ to: String(s.p.chat_id), text: String(s.p.text) }));
-  const edits = sent.filter(s => s.method === 'editMessageText').map(s => ({ to: String(s.p.chat_id), text: String(s.p.text) }));
+  const conv = s => ({ to: String(s.p.chat_id), text: String(s.p.text), keyboard: s.p.reply_markup ? s.p.reply_markup.inline_keyboard : null });
+  const msgs = sent.filter(s => s.method === 'sendMessage').map(conv);
+  const edits = sent.filter(s => s.method === 'editMessageText').map(conv);
   sent.length = 0;
-  return { toOwner: msgs.filter(m => m.to === '999'), toEmp: msgs.filter(m => m.to === '111'), edits };
+  const all = msgs.concat(edits).map(m => m.text + ' ' + JSON.stringify(m.keyboard || '')).join('\n');
+  return { toOwner: msgs.filter(m => m.to === '999'), toEmp: msgs.filter(m => m.to === '111'), edits, all };
 }
 const log = console.log; console.log = () => {}; // глушим диагностику самого бота
 run('supplyDirSheet_(); supplyPosterResolveIds(); supplySupSheet_(); supplyJrnSheet_(); supplyRulesSheet_();');
@@ -140,6 +143,31 @@ day(10); bread(120); photo('D1'); st = cur(); take(); accept(st); take();
 const dText = ctx.supplyDigest(ctx.Date.now()); m = take();
 ok('10. вечерний отчёт: одно сообщение владельцу, есть «Хлебозавод»', m.toOwner.length === 1 && dText.indexOf('Хлебозавод') !== -1);
 day(30); ok('10. вечерний отчёт: в день без поставок сообщения нет', ctx.supplyDigest(ctx.Date.now()) === '' && take().toOwner.length === 0);
+
+// 11. Исправление кнопками: позиция → «Другая позиция склада» → выбор → сводка с новой позицией; «Количество» → число
+day(11); mk('Хлебозавод', [{ name: 'Булочка для хот-дога', qty: 50, unit: 'шт', price: 120, sum: 6000 },
+  { name: 'Пакет крафт 90*40', qty: 3, unit: 'шт', price: 640, sum: 1920 }], 7920); photo('E1'); st = cur(); take();
+if (st.step === 'owner_item') { tap('sup:ic:' + st.sid + ':i1', 111, st.ownerMsgId); st = cur(); take(); }
+ok('11. накладная готова к подтверждению, пакет записан как «бокс для хот-дога»', st.step === 'confirm' && st.match.lines[1].name === 'бокс для хот-дога');
+tap('sup:edit:' + st.sid, 111, st.msgId); st = cur(); m = take();
+ok('11. «Исправить»: список позиций кнопками', st.step === 'edit' && m.toEmp.some(x => x.keyboard && JSON.stringify(x.keyboard).indexOf('sup:ep:') !== -1));
+tap('sup:ep:' + st.sid + ':2', 111, st.editMsgId); m = take();
+ok('11. выбор позиции: кнопки «Другая позиция склада» и «Количество»', m.all.indexOf('Другая позиция склада') !== -1 && m.all.indexOf('Количество') !== -1);
+tap('sup:er:' + st.sid + ':2', 111, st.editMsgId); st = cur(); m = take();
+ok('11. «Другая позиция склада»: вопрос с выбором позиции сотруднику', st.step === 'owner_item' && st.itemAsk === 'staff' &&
+  m.toEmp.some(x => x.text.indexOf('Выберите правильную позицию склада') !== -1));
+tap('sup:ic:' + st.sid + ':i7', 111, st.ownerMsgId); st = cur(); m = take();
+ok('11. выбрана «пакет»: новая сводка, позиция заменена', st.step === 'confirm' && st.match.lines[1].name === 'пакет' &&
+  m.toEmp.some(x => x.text.indexOf('пакет — 3 шт') !== -1));
+tap('sup:edit:' + st.sid, 111, st.msgId); st = cur(); take();
+tap('sup:ep:' + st.sid + ':2', 111, st.editMsgId); take();
+tap('sup:eq:' + st.sid + ':2', 111, st.editMsgId); take(); say('5'); st = cur(); m = take();
+ok('11. «Количество» → «5»: в сводке 5 шт', st.step === 'confirm' && st.match.lines[1].qtyWh === 5);
+ctx.supplyStateClear_('111'); take();
+day(13); mk('Хлебозавод', [{ name: 'Пакет крафт 90*40', qty: 3, unit: 'шт', price: 640, sum: 1920 }], 1920); photo('E2'); st = cur(); take();
+if (st && st.step === 'dup') { tap('sup:dnew:' + st.sid, 111, st.msgId); st = cur(); take(); }
+ok('11. в следующий раз позиция сразу «пакет» (справочник обновлён)', st.step === 'confirm' && st.match.lines[0].name === 'пакет');
+ctx.supplyStateClear_('111'); take();
 
 console.log('\nСценариев-проверок: ' + total + ', провалено: ' + fails);
 process.exit(fails ? 1 : 0);

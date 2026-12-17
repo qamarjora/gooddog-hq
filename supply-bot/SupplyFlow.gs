@@ -324,18 +324,71 @@ function supplyFlowOnCallback_(cq) {
   }
 
   if (action === 'edit') {
-    if (st.step !== 'confirm' && st.step !== 'sum') return;
+    // Исправление кнопками: выбрать позицию → «другая позиция склада» или «количество»; итог — отдельной кнопкой.
+    if (st.step !== 'confirm' && st.step !== 'sum' && st.step !== 'edit') return;
     if (st.step === 'sum' && st.sumMsgId) supplyTgDropKeyboard_(st.chatId, st.sumMsgId);
+    if (st.editMsgId && st.editMsgId !== msgId) supplyTgDropKeyboard_(st.chatId, st.editMsgId);
     st.step = 'edit';
+    st.editN = null;
+    var kbE = st.match.lines.map(function (l) {
+      var label = l.n + '. ' + (l.status === 'ready' ? l.name + ' — ' + supplyFmtNum_(l.qtyWh) + (l.unit ? ' ' + l.unit : '')
+        : l.status === 'skip' ? l.docName + ' (не оприходуется)' : l.docName);
+      return [{ text: label.length > 60 ? label.substring(0, 59) + '…' : label, callback_data: 'sup:ep:' + st.sid + ':' + l.n }];
+    });
+    kbE.push([{ text: '💰 Итоговая сумма', callback_data: 'sup:et:' + st.sid }]);
+    var editText = '✏️ Что исправить? Выберите позицию.\n' +
+      'Можно и текстом: «<code>2 15,5</code>» — количество, «<code>итог 12345</code>» — итог.';
+    if (msgId === st.editMsgId) {
+      supplyTgEdit_(st.chatId, msgId, editText, kbE);
+    } else {
+      var sentE = supplyTgSend_(st.chatId, editText, { keyboard: kbE });
+      st.editMsgId = sentE.message_id;
+    }
     supplyStateSet_(st.chatId, st);
-    supplyTgSend_(st.chatId,
-      '✏️ Напишите исправление. Позиции документа:\n' + supplyPositionsList_(st) + '\n\n' +
-      '• «<code>2 15,5</code>» — у позиции 2 количество 15,5\n' +
-      '• «<code>2 шт 40</code>» — у позиции 2 число штук (для позиций «ввод штук»)\n' +
-      '• «<code>итог 12345</code>» — итоговая сумма\n' +
-      (st.match.lines.some(function (l) { return l.rule; })
-        ? '• «<code>2 другое</code>» — позиция 2 (по правилу) определена неверно, спросить владельца\n' : '') +
-      'Или пришлите документ заново / /cancel.');
+    return;
+  }
+
+  // Исправление: выбрана позиция n.
+  if (action === 'ep') {
+    var ln = st.step === 'edit' ? st.match.lines[Number(arg) - 1] : null;
+    if (!ln) return;
+    var cur = ln.status === 'ready' ? ln.name + ', ' + supplyFmtNum_(ln.qtyWh) + (ln.unit ? ' ' + ln.unit : '')
+      : (ln.status === 'skip' ? 'не оприходуется' : 'не определена');
+    supplyTgEdit_(st.chatId, msgId, '✏️ «' + supplyEsc_(ln.docName) + '»\nСейчас: ' + supplyEsc_(cur) + '\nЧто исправить?', [
+      [{ text: '🔄 Другая позиция склада', callback_data: 'sup:er:' + st.sid + ':' + ln.n }],
+      [{ text: '🔢 Количество', callback_data: 'sup:eq:' + st.sid + ':' + ln.n }],
+      [{ text: '↩️ Назад', callback_data: 'sup:edit:' + st.sid }]
+    ]);
+    return;
+  }
+
+  // Исправление: позицию n сопоставить заново (бот предложит похожие позиции склада и поиск).
+  if (action === 'er') {
+    var rn = Number(arg);
+    if (st.step !== 'edit' || !st.doc.items[rn - 1]) return;
+    supplyTgDropKeyboard_(st.chatId, msgId);
+    if (st.msgId) supplyTgDropKeyboard_(st.chatId, st.msgId);
+    st.doc.items.forEach(function (it) { delete it.reassign; });
+    st.doc.items[rn - 1].reassign = true;
+    st.editMsgId = null;
+    st.match = supplyMatchDoc_(st.doc, st.match.lines);
+    st.summaryNew = true;
+    supplyFlowAdvance_(st);
+    return;
+  }
+
+  // Исправление: ввести количество для позиции n / итоговую сумму.
+  if (action === 'eq' || action === 'et') {
+    if (st.step !== 'edit') return;
+    var ql = action === 'eq' ? st.match.lines[Number(arg) - 1] : null;
+    if (action === 'eq' && !ql) return;
+    st.editN = action === 'eq' ? ql.n : 'total';
+    supplyStateSet_(st.chatId, st);
+    supplyTgEdit_(st.chatId, msgId, action === 'et'
+      ? '💰 Напишите итоговую сумму документа. Например: 13690'
+      : '🔢 «' + supplyEsc_(ql.docName) + '»\n' + (ql.entry && supplyModeAsks_(ql.entry.mode)
+        ? 'Напишите, сколько ' + supplyEsc_(ql.entry.unit || '') + ' получили. Например: 5 или 2,5'
+        : 'Напишите количество как в накладной' + (ql.item && ql.item.unit ? ' (' + supplyEsc_(ql.item.unit) + ')' : '') + '. Например: 4'), [[{ text: '↩️ Назад', callback_data: 'sup:edit:' + st.sid }]]);
     return;
   }
 
@@ -607,6 +660,16 @@ function supplyFlowOnPiecesText_(st, text) {
 
 function supplyFlowOnEditText_(st, text) {
   var doc = st.doc;
+  // После кнопки «Количество» / «Итоговая сумма» достаточно написать число.
+  if (st.editN && /^[\d\s.,]+$/.test(String(text).trim())) {
+    if (st.editN === 'total') text = 'итог ' + text;
+    else {
+      var el = st.match.lines[st.editN - 1];
+      text = (el && el.entry && supplyModeAsks_(el.entry.mode) ? st.editN + ' шт ' : st.editN + ' ') + text;
+    }
+  }
+  st.editN = null;
+  if (st.editMsgId) { supplyTgDropKeyboard_(st.chatId, st.editMsgId); st.editMsgId = null; }
   var mQty = text.match(/^(\d+)\s+(-?[\d\s.,]+)$/);
   var mPcs = text.match(/^(\d+)\s+шт\s+([\d.,]+(?:\s+\d+)?)$/i);
   var mTot = text.match(/^итог\s+([\d\s.,]+)$/i);

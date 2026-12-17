@@ -15,6 +15,11 @@ function supplyBtn_(s) {
   return s.length > 48 ? s.substring(0, 47) + '…' : s;
 }
 
+/** Снять отметку «выбрать позицию заново» после ответа. */
+function supplyClearReassign_(st) {
+  (st.doc.items || []).forEach(function (it) { delete it.reassign; });
+}
+
 /** Новую позицию выбирает сотрудник (st.itemAsk = 'staff') или владелец. Чат, куда идут вопросы по позиции. */
 function supplyItemChat_(st) {
   return st.itemAsk === 'staff' ? st.chatId : supplyOwnerChat_();
@@ -139,16 +144,18 @@ function supplyOwnerAskItem_(st, n, searchText) {
   }
 
   // Коротко: что за позиция и что сделать. Диагностика сопоставления — только в логах (supplyOwnerDiagText_).
-  var text = supplyDocHeader_(st.doc) + '\n🆕 «' + supplyEsc_(line.docName) + '» — ' +
+  var re = !!(line.item && line.item.reassign);
+  var text = supplyDocHeader_(st.doc) + (re ? '\n✏️ «' : '\n🆕 «') + supplyEsc_(line.docName) + '» — ' +
     supplyFmtNum_(line.item.qty) + (line.item.unit ? ' ' + supplyEsc_(line.item.unit) : '') +
     (searchText ? '\nПоиск: «' + supplyEsc_(searchText) + '»' : '') +
     (line.onlyIngredients ? '\nТолько ингредиенты (слово «' + supplyEsc_(line.exceptionWord) + '»)' : '') +
-    (kb.length > (staff ? 2 : 3) ? '\nНовый товар в накладной. Выберите, как он называется у нас на складе' +
+    (re ? '\nВыберите правильную позицию склада или нажмите «🔍 Другое» и напишите, как она называется.' :
+    kb.length > (staff ? 2 : 3) ? '\nНовый товар в накладной. Выберите, как он называется у нас на складе' +
       (dirCands.length ? ' (★ — уже встречался раньше)' : '') + ', или нажмите «🔍 Другое».'
       : (searchText
         ? '\nПо слову «' + supplyEsc_(searchText) + '» в Poster ничего не нашёл. Попробуйте одно слово (например: чеснок) через «🔍 Другое».'
         : '\nНовый товар в накладной. Похожего на складе не нашёл — нажмите «🔍 Другое» и напишите, как он называется у нас (например: помидор).')) +
-    (staff ? '\nНе уверены — нажмите «❓ Не знаю».' : '');
+    (staff && !re ? '\nНе уверены — нажмите «❓ Не знаю».' : '');
   if (!searchText) console.log('Новая позиция, диагностика:\n' + supplyOwnerDiagText_(st, line));
   supplyOwnerSend_(st, text, kb);
 }
@@ -173,6 +180,7 @@ function supplyOwnerSaveItem_(st, n, ing, mode, coef, mid) {
 
   var how = mode === SUPPLY_CONST.MODE_SKIP ? 'не оприходовать'
     : ing.name + ' ' + supplyKindMark_(ing.kind) + ' (' + ing.unit + '), ' + mode + (mode === SUPPLY_CONST.MODE_COEF ? ' ×' + supplyFmtNum_(coef) : '');
+  if (st.itemAsk === 'staff' && mode !== SUPPLY_CONST.MODE_SKIP) how = ing.name; // сотруднику — без технических подробностей
   var text = supplyDocHeader_(st.doc) + '\n✅ «' + supplyEsc_(line.docName) + '» → ' + supplyEsc_(how);
   var chat = supplyItemChat_(st);
   if (mid) supplyTgEdit_(chat, mid, text);
@@ -183,6 +191,7 @@ function supplyOwnerSaveItem_(st, n, ing, mode, coef, mid) {
   st.ownerMsgId = null;
   st.pendingN = null;
   st.pendingIng = null;
+  supplyClearReassign_(st);
   st.match = supplyMatchDoc_(st.doc, st.match.lines);
   supplyFlowAdvance_(st);
 }
@@ -254,7 +263,8 @@ function supplyOwnerOnCallback_(cq, st, action, arg) {
     supplySupplierSave_(st.doc.source, sup.id, sup.name);
     supplyTgEdit_(owner, mid, supplyDocHeader_(st.doc) + '\n✅ Поставщик: ' + supplyEsc_(sup.name));
     st.ownerMsgId = null;
-    st.match = supplyMatchDoc_(st.doc, st.match.lines);
+    supplyClearReassign_(st);
+  st.match = supplyMatchDoc_(st.doc, st.match.lines);
     supplyFlowAdvance_(st);
     return;
   }
@@ -281,7 +291,8 @@ function supplyOwnerOnCallback_(cq, st, action, arg) {
     st.itemAsk = null;
     st.ownerMsgId = null;
     st.pendingN = null;
-    st.match = supplyMatchDoc_(st.doc, st.match.lines);
+    supplyClearReassign_(st);
+  st.match = supplyMatchDoc_(st.doc, st.match.lines);
     supplyFlowAdvance_(st);
     return;
   }
