@@ -84,8 +84,12 @@ function supplyMatchBuildLine_(n, item, entry, pieces, cands, extra) {
   if (!entry.id) return line;
 
   if (entry.mode === SUPPLY_CONST.MODE_DIRECT) {
-    // Товары приходят упаковками (1 X 24): размер упаковки, напечатанный в документе, умножаем на число упаковок.
-    var mult = entry.ptype === 'товар' && item.pack > 1 ? item.pack : 1;
+    // Упаковки: размер упаковки, напечатанный в документе («1 X 24», «4 упак (50 шт)»), умножаем на число упаковок.
+    // Товары — всегда; ингредиенты со складом в штуках — только если в документе единица «упаковка» (упак/пак/кор…),
+    // чтобы «Салфетки 200 шт» или «Обертка (5000шт/кор)», пришедшие штуками, не умножились.
+    var packOk = item.pack > 1 && (entry.ptype === 'товар' ||
+      (supplyUnitNorm_(entry.unit) === 'шт' && supplyIsPackUnit_(item.unit)));
+    var mult = packOk ? item.pack : 1;
     line.packQty = mult > 1 ? mult : null;
     line.qtyWh = supplyRound3_(item.qty * mult);
     line.status = 'ready';
@@ -238,6 +242,11 @@ function supplyMatchStaffWarnings_(doc, match) {
   return supplyChecksStaff_(doc, supplyMatchCheckLines_(match));
 }
 
+/** Единица документа — упаковка (упак, уп., пак, пачка, кор, коробка, блок)? */
+function supplyIsPackUnit_(u) {
+  return /^(уп|пак|пач|кор|бл)/.test(String(u || '').trim().toLowerCase());
+}
+
 /** Единица -> каноническая подпись (шт / кг / л / г / мл) для сравнения единицы документа и склада. */
 function supplyUnitNorm_(u) {
   var s = String(u || '').toLowerCase().replace(/[.\s]/g, '');
@@ -347,6 +356,13 @@ function supplyMatchSelfTest() {
   var rowsTwo = [row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый'),
                  row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый 2', '', { row: 3, id: 99 })];
   var m7 = supplyDirMatch_(rowsTwo, 'Qazmeatproduct', 'Кунт полукопчёный вес малый', null);
+  var eSht = entry({ unit: 'шт', mode: 'прямо', ptype: 'ингредиент' });
+  var lp = supplyMatchBuildLine_(1, { name: 'Стакан 350 мл', qty: 4, unit: 'упак', price: 995, sum: 3980, pack: 50 }, eSht, undefined, []);
+  expect('ингредиент в шт, «4 упак (50 шт)» → 200 шт', lp.status === 'ready' && lp.qtyWh === 200 && lp.packQty === 50);
+  var lp2 = supplyMatchBuildLine_(1, { name: 'Обертка (5000шт/кор)', qty: 1000, unit: 'шт', price: 8.2, sum: 8200, pack: 5000 }, eSht, undefined, []);
+  expect('ингредиент пришёл штуками (единица «шт») — размер коробки из названия не умножается', lp2.qtyWh === 1000 && lp2.packQty === null);
+  var lp3 = supplyMatchBuildLine_(1, { name: 'Соус', qty: 2, unit: 'упак', price: 1000, sum: 2000, pack: 6 }, entry({ unit: 'кг', mode: 'прямо', ptype: 'ингредиент' }), undefined, []);
+  expect('ингредиент в кг — упаковка не умножается', lp3.qtyWh === 2);
   expect('два нечётких кандидата на разные позиции — сомнение, записи нет', m7.entry === null && m7.candidates.length === 2);
   var rowsSame = [row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый'),
                   row('Qazmeatproduct Astana', 'Круг полукопчёный вес малый 2', '', { row: 3 })];
