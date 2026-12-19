@@ -24,6 +24,16 @@ var POSTER_HOST = 'good-dog2.joinposter.com';
 var MENU_CACHE_KEY = 'GD_MENU_JSON';
 var MENU_CACHE_TTL = 600; // секунд (10 минут)
 
+// Категории Poster, которые НЕ показываем в списании (служебные, комбо, допы).
+// Сравнение без учёта регистра. Чтобы вернуть категорию — убери её из списка.
+var EXCLUDE_CATEGORIES = [
+  'Top screen',
+  'Позиции для комбо',
+  'Холодные напитки',
+  'Комбо',
+  'Допы'
+];
+
 function doGet(e) {
   var p = (e && e.parameter) || {};
   var callback = p.callback || '';
@@ -68,6 +78,9 @@ function menuGroups_(force) {
     catName[String(c.category_id)] = String(c.category_name || '');
   });
 
+  var exclude = {};
+  EXCLUDE_CATEGORIES.forEach(function (c) { exclude[String(c).toLowerCase().trim()] = true; });
+
   var order = [];     // порядок групп
   var byGroup = {};
   function addItem(p, appType) {
@@ -76,6 +89,7 @@ function menuGroups_(force) {
     var name = String(p.product_name || p.dish_name || '').trim();
     if (!id || !name) return;
     var cat = catName[String(p.menu_category_id)] || String(p.category_name || '') || 'Прочее';
+    if (exclude[cat.toLowerCase().trim()]) return;  // служебные/исключённые категории
     var hd = /хот[\s-]*дог|hot/i.test(cat);       // хот-доги требуют выбора сосиски
     var item = { name: name, id: id, type: appType };
     if (hd) item.hd = true;
