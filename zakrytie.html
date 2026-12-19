@@ -128,6 +128,9 @@ h1.page-title{font-size:20px;font-weight:800;color:var(--g);margin-bottom:4px;}
 // ============ НАСТРОЙКИ ============
 const WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbwyOVRrfTJ65Y9QSQF9fCTAv4cNQuY_Mbg_9PYroMG8XULgSunvkAx404LTHuJWfNAj/exec';
 
+// Автоподтяг меню из Poster (отдельный Apps Script, см. /menu-api). Пусто = используется статичный список ниже.
+const MENU_API_URL = '';
+
 // Остатки на конец смены. posterId — только у сверяемых позиций (10 ключевых).
 const REMAINDERS = {
   barista: [
@@ -140,6 +143,7 @@ const REMAINDERS = {
       { name:'Сливки', unit:'л' },
       { name:'Сок апельсин', unit:'л' },
       { name:'Сок вишня', unit:'л' },
+      { name:'Сок яблочный', unit:'л' },
       { name:'Каркаде Вишня', unit:'шт', pid:'177' },
     ]},
     { group:'Стаканы', items:[
@@ -197,7 +201,9 @@ const SAUSAGES = [
 
 // Список блюд для списания (product_id, type 2 = тех.карта; товары — type 1).
 // hd:true — хот-дог/комбо, требует выбора сосиски.
-const WRITEOFF_DISHES = [
+// WRITEOFF_STATIC — запасной список. При включённом MENU_API_URL блюда/товары
+// подтягиваются из Poster, а «поштучные» ингредиенты (type 4) добавляются к ним.
+const WRITEOFF_STATIC = [
   // Хот-доги
   { name:'Классический хот-дог', id:'19', type:'2', hd:true },
   { name:'Мексиканский', id:'28', type:'2', hd:true },
@@ -267,6 +273,33 @@ const WRITEOFF_DISHES = [
   { name:'Булочки Френч (поштучно)', id:'46', type:'4', unit:'шт' },
   { name:'Кофе', id:'74', type:'4', unit:'кг' },
 ];
+
+// Поштучные ингредиенты (type 4) всегда остаются — их нет среди блюд Poster.
+const WRITEOFF_SPECIAL = WRITEOFF_STATIC.filter(function(d){ return d.type==='4'; });
+// Активный список списания. Перезаписывается, если меню успешно подтянулось из Poster.
+let WRITEOFF_DISHES = WRITEOFF_STATIC.slice();
+
+// Подтягиваем меню из Poster через отдельный Apps Script (JSONP — без проблем CORS).
+function loadMenu(){
+  if(!MENU_API_URL) return; // не настроено — работаем на статичном списке
+  const cb='__gdmenu_'+Date.now();
+  const cleanup=function(){ try{ delete window[cb]; }catch(e){} const s=document.getElementById(cb); if(s) s.remove(); };
+  window[cb]=function(data){
+    try{
+      if(data && data.ok && data.groups && data.groups.length){
+        const flat=[];
+        data.groups.forEach(function(g){ (g.items||[]).forEach(function(it){ if(it&&it.id&&it.name) flat.push(it); }); });
+        if(flat.length){ WRITEOFF_DISHES = flat.concat(WRITEOFF_SPECIAL); }
+      }
+    }catch(e){}
+    cleanup();
+  };
+  const s=document.createElement('script');
+  s.id=cb;
+  s.src=MENU_API_URL+(MENU_API_URL.indexOf('?')===-1?'?':'&')+'callback='+cb;
+  s.onerror=cleanup;
+  document.head.appendChild(s);
+}
 
 
 // ============ ЧЕК-ЛИСТ ЗАКУПА ============
@@ -739,6 +772,7 @@ function toast(msg,err){
 // ============ INIT ============
 renderForm('barista');
 renderForm('cook');
+loadMenu();
 </script>
 </body>
 </html>
