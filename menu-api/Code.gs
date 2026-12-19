@@ -56,7 +56,11 @@ function menuGroups_(force) {
     if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   }
 
-  var products = posterCall_('menu.getProducts', { type: 'products' }) || [];
+  // В Poster блюда (тех.карты) и товары запрашиваются раздельно:
+  //   type=batchtickets → блюда/тех.карты (кофе, хот-доги…) → списываются как тех.карта (app type '2')
+  //   type=products     → товары (вода, напитки…)          → списываются как товар     (app type '1')
+  var dishes = posterCall_('menu.getProducts', { type: 'batchtickets' }) || [];
+  var goods  = posterCall_('menu.getProducts', { type: 'products' }) || [];
   var categories = posterCall_('menu.getCategories', {}) || [];
 
   var catName = {};
@@ -64,26 +68,22 @@ function menuGroups_(force) {
     catName[String(c.category_id)] = String(c.category_name || '');
   });
 
-  var order = [];     // порядок групп как в Poster
+  var order = [];     // порядок групп
   var byGroup = {};
-  products.forEach(function (p) {
-    var ptype = String(p.type);            // Poster: 1=полуфабрикат, 2=тех.карта, 3=товар
-    if (ptype !== '2' && ptype !== '3') return;  // полуфабрикаты в списание не идут
+  function addItem(p, appType) {
     if (String(p.hidden) === '1') return;        // скрытые в меню пропускаем
-    var id = String(p.product_id);
-    var name = String(p.product_name || '').trim();
+    var id = String(p.product_id || p.dish_id || '');
+    var name = String(p.product_name || p.dish_name || '').trim();
     if (!id || !name) return;
-
-    var cat = catName[String(p.menu_category_id)] || 'Прочее';
-    var appType = (ptype === '2') ? '2' : '1'; // 2=тех.карта, 1=товар (как в приложении)
-    var hd = /хот[\s-]*дог|hot/i.test(cat);    // хот-доги требуют выбора сосиски
-
+    var cat = catName[String(p.menu_category_id)] || String(p.category_name || '') || 'Прочее';
+    var hd = /хот[\s-]*дог|hot/i.test(cat);       // хот-доги требуют выбора сосиски
     var item = { name: name, id: id, type: appType };
     if (hd) item.hd = true;
-
     if (!byGroup[cat]) { byGroup[cat] = []; order.push(cat); }
     byGroup[cat].push(item);
-  });
+  }
+  dishes.forEach(function (p) { addItem(p, '2'); });
+  goods.forEach(function (p) { addItem(p, '1'); });
 
   var groups = order.map(function (c) { return { group: c, items: byGroup[c] }; });
   try { cache.put(MENU_CACHE_KEY, JSON.stringify(groups), MENU_CACHE_TTL); } catch (e) {}
