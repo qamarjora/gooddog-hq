@@ -214,7 +214,8 @@ main { max-width: 860px; margin: 0 auto; padding: 36px 20px 80px; }
 <body>
 
 <header>
-  <div class="logo" onclick="logoTap()">
+  
+  <div class="logo">
     <div class="logo-bars"><span></span><span></span><span></span><span></span><span></span></div>
     <div class="logo-text">GOOD DOG <span>HQ</span></div>
   </div>
@@ -223,92 +224,9 @@ main { max-width: 860px; margin: 0 auto; padding: 36px 20px 80px; }
 
 <main id="mainContent"></main>
 
-<div class="save-github-bar" id="saveBar">
-  <button class="btn-github-save" id="btnGithubSave" onclick="saveToGithub()">☁️ Сохранить в GitHub</button>
-</div>
-
 <div class="toast" id="toast"></div>
 
-<!-- Login -->
-<div class="modal-overlay" id="loginModal">
-  <div class="modal">
-    <h2>Вход для редактора</h2>
-    <div class="form-group">
-      <label>Пароль</label>
-      <input type="password" id="loginPassword" placeholder="Введи пароль" onkeydown="if(event.key==='Enter')doLogin()">
-    </div>
-    <div class="modal-actions">
-      <button class="btn-cancel" onclick="closeModal('loginModal')">Отмена</button>
-      <button class="btn-save" onclick="doLogin()">Войти</button>
-    </div>
-  </div>
-</div>
-
-<!-- Settings -->
-<div class="modal-overlay" id="settingsModal">
-  <div class="modal">
-    <h2>⚙️ Настройки</h2>
-    <div class="settings-section">
-      <h3>GitHub</h3>
-      <div class="form-group">
-        <label>Personal Access Token</label>
-        <input type="password" id="githubToken" placeholder="ghp_...">
-        <p class="form-hint">Хранится только в браузере. Нужен для сохранения данных.</p>
-      </div>
-      <div class="form-group">
-        <label>Репозиторий</label>
-        <input type="text" id="githubRepo" placeholder="qamarjora/gooddog-hq">
-      </div>
-    </div>
-    <div class="settings-section">
-      <h3>Безопасность</h3>
-      <div class="form-group">
-        <label>Новый пароль редактора</label>
-        <input type="password" id="editorPassword" placeholder="Оставь пустым чтобы не менять">
-      </div>
-    </div>
-    <div class="modal-actions">
-      <button class="btn-cancel" onclick="closeModal('settingsModal')">Отмена</button>
-      <button class="btn-save" onclick="saveSettings()">Сохранить</button>
-    </div>
-  </div>
-</div>
-
-<!-- Card Modal -->
-<div class="modal-overlay" id="cardModal">
-  <div class="modal wide">
-    <h2 id="cardModalTitle">Новая карточка</h2>
-    <div class="form-group">
-      <label>Название</label>
-      <input type="text" id="cardName" placeholder="Например: Хот-дог классик">
-    </div>
-    <div class="form-group">
-      <label>Содержимое</label>
-      <textarea id="cardContent" placeholder="Текст карточки..."></textarea>
-      <p class="form-hint">## Заголовок | **жирный** | - список | Таблица: | Колонка 1 | Колонка 2 |</p>
-    </div>
-    <div class="modal-actions">
-      <button class="btn-cancel" onclick="closeModal('cardModal')">Отмена</button>
-      <button class="btn-save" onclick="saveCard()">Сохранить</button>
-    </div>
-  </div>
-</div>
-
-<!-- Confirm Delete -->
-<div class="modal-overlay" id="confirmModal">
-  <div class="modal">
-    <h2>Удалить карточку?</h2>
-    <p style="color:var(--mu);font-size:14px;margin-bottom:8px;">Это действие нельзя отменить.</p>
-    <div class="modal-actions">
-      <button class="btn-cancel" onclick="closeModal('confirmModal')">Отмена</button>
-      <button class="btn-save" style="background:#dc2626;" onclick="confirmDelete()">Удалить</button>
-    </div>
-  </div>
-</div>
-
 <script>
-const PASS_KEY   = 'gd_pass';
-const TOKEN_KEY  = 'gd_token';
 const REPO_KEY   = 'gd_repo';
 const DATA_KEY   = 'gd_data';
 
@@ -324,14 +242,11 @@ const DEFAULT_DATA = {
   ]
 };
 
-let isEditor = false;
 let currentSection = null;
 let currentCard = null;
-let pendingDeleteId = null;
-let editingCardId = null;
 
 function canEditCurrentSection() {
-  return !!(currentSection && currentSection.type === 'cards');
+  return false; // просмотр-только: редактирование через репозиторий
 }
 
 // DATA
@@ -339,23 +254,9 @@ function getData() {
   try { const r = localStorage.getItem(DATA_KEY); return r ? JSON.parse(r) : clone(DEFAULT_DATA); }
   catch { return clone(DEFAULT_DATA); }
 }
-function setData(data) {
-  localStorage.setItem(DATA_KEY, JSON.stringify(data));
-  document.getElementById('saveBar').classList.add('visible');
-}
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 function getSetting(k, d='') { return localStorage.getItem(k) || d; }
-function getPassword() { return getSetting(PASS_KEY, 'Good'); }
 
-// тайный вход: 5 быстрых тапов по логотипу -> вход редактора/настройки
-let _logoTaps=0,_logoTimer=null;
-function logoTap(){
-  _logoTaps++;
-  clearTimeout(_logoTimer);
-  _logoTimer=setTimeout(function(){ _logoTaps=0; },1500);
-  if(_logoTaps>=5){ _logoTaps=0; if(isEditor){ openSettingsModal(); } else { openLoginModal(); } return; }
-  goHome();
-}
 
 // NAV
 function goHome() { currentSection = null; currentCard = null; renderHome(); }
@@ -489,108 +390,6 @@ function renderTable(rows) {
 }
 function inlineFmt(t) { return esc(t).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*(.+?)\*/g,'<em>$1</em>'); }
 function esc(t) { return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-
-// AUTH
-function openLoginModal() {
-  document.getElementById('loginPassword').value = '';
-  document.getElementById('loginModal').classList.add('active');
-  setTimeout(() => document.getElementById('loginPassword').focus(), 100);
-}
-function doLogin() {
-  const pass = document.getElementById('loginPassword').value;
-  if (pass === getPassword()) {
-    isEditor = true; closeModal('loginModal');
-    if (currentSection) renderSection(); else renderHome();
-    showToast('Вы вошли как редактор'); openSettingsModal();
-  } else { showToast('Неверный пароль', true); }
-}
-
-// SETTINGS
-function openSettingsModal() {
-  document.getElementById('githubToken').value = getSetting(TOKEN_KEY);
-  document.getElementById('githubRepo').value = getSetting(REPO_KEY, 'qamarjora/gooddog-hq');
-  document.getElementById('editorPassword').value = '';
-  document.getElementById('settingsModal').classList.add('active');
-}
-function saveSettings() {
-  const token = document.getElementById('githubToken').value.trim();
-  const repo  = document.getElementById('githubRepo').value.trim();
-  const pass  = document.getElementById('editorPassword').value;
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  if (repo)  localStorage.setItem(REPO_KEY, repo);
-  if (pass)  localStorage.setItem(PASS_KEY, pass);
-  closeModal('settingsModal'); showToast('Настройки сохранены');
-}
-
-// CARD CRUD
-function openCardModal(cardId = null) {
-  editingCardId = cardId;
-  document.getElementById('cardModalTitle').textContent = cardId ? 'Редактировать' : 'Новая карточка';
-  if (cardId) {
-    const data = getData();
-    const sec = data.sections.find(s => s.id === currentSection.id);
-    const card = sec.cards.find(c => c.id === cardId);
-    document.getElementById('cardName').value = card.name;
-    document.getElementById('cardContent').value = card.content;
-  } else {
-    document.getElementById('cardName').value = '';
-    document.getElementById('cardContent').value = '';
-  }
-  document.getElementById('cardModal').classList.add('active');
-  setTimeout(() => document.getElementById('cardName').focus(), 100);
-}
-function saveCard() {
-  const name = document.getElementById('cardName').value.trim();
-  const content = document.getElementById('cardContent').value.trim();
-  if (!name) { showToast('Введи название', true); return; }
-  const data = getData();
-  const sec = data.sections.find(s => s.id === currentSection.id);
-  if (editingCardId) {
-    const card = sec.cards.find(c => c.id === editingCardId);
-    card.name = name; card.content = content; card.updatedAt = new Date().toISOString();
-  } else {
-    sec.cards.push({ id: 'card_' + Date.now(), name, content, createdAt: new Date().toISOString() });
-  }
-  setData(data); currentSection = sec;
-  closeModal('cardModal'); renderSection();
-  showToast(editingCardId ? 'Карточка обновлена' : 'Карточка добавлена');
-}
-function askDelete(cardId) { pendingDeleteId = cardId; document.getElementById('confirmModal').classList.add('active'); }
-function confirmDelete() {
-  const data = getData();
-  const sec = data.sections.find(s => s.id === currentSection.id);
-  sec.cards = sec.cards.filter(c => c.id !== pendingDeleteId);
-  setData(data); currentSection = sec;
-  closeModal('confirmModal');
-  if (currentCard && currentCard.id === pendingDeleteId) currentCard = null;
-  renderSection(); showToast('Карточка удалена');
-}
-
-// GITHUB SAVE
-async function saveToGithub() {
-  const token = getSetting(TOKEN_KEY);
-  const repo  = getSetting(REPO_KEY, 'qamarjora/gooddog-hq');
-  if (!token) { showToast('Укажи GitHub токен в настройках ⚙️', true); openSettingsModal(); return; }
-  const btn = document.getElementById('btnGithubSave');
-  btn.disabled = true; btn.textContent = '⏳ Сохранение...';
-  try {
-    const data = getData();
-    const content = btoa(unescape(encodeURIComponent(JSON.stringify(data, null, 2))));
-    let sha = null;
-    const getRes = await fetch(`https://api.github.com/repos/${repo}/contents/data.json`, {
-      headers: { 'Authorization': `token ${token}`, 'Accept': 'application/vnd.github.v3+json' }
-    });
-    if (getRes.ok) { const j = await getRes.json(); sha = j.sha; }
-    const putRes = await fetch(`https://api.github.com/repos/${repo}/contents/data.json`, {
-      method: 'PUT',
-      headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json', 'Accept': 'application/vnd.github.v3+json' },
-      body: JSON.stringify({ message: `Update ${new Date().toLocaleDateString('ru-RU')}`, content, ...(sha ? { sha } : {}) })
-    });
-    if (putRes.ok) { document.getElementById('saveBar').classList.remove('visible'); showToast('✅ Сохранено в GitHub'); }
-    else { const e = await putRes.json(); showToast('Ошибка: ' + (e.message || 'GitHub API'), true); }
-  } catch { showToast('Ошибка соединения', true); }
-  finally { btn.disabled = false; btn.textContent = '☁️ Сохранить в GitHub'; }
-}
 
 // HELPERS
 function closeModal(id) { document.getElementById(id).classList.remove('active'); }
