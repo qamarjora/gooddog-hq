@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#093023">
 <title>Закрытие смены — Good Dog</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -301,6 +303,7 @@ function loadMenu(){
   s.id=cb;
   s.src=MENU_API_URL+(MENU_API_URL.indexOf('?')===-1?'?':'&')+'callback='+cb;
   s.onerror=cleanup;
+  setTimeout(function(){ if(window[cb]) cleanup(); },8000); // страховка от зависшего запроса
   document.head.appendChild(s);
 }
 
@@ -775,7 +778,10 @@ function toast(msg,err){
 // ============ INIT ============
 renderForm('barista');
 renderForm('cook');
-loadMenu();
+// меню из Poster подтягиваем в фоне, после открытия страницы — чтобы не задерживать запуск
+function startMenuLoad(){ if(window.__gdMenuStarted) return; window.__gdMenuStarted=true; loadMenu(); }
+if('requestIdleCallback' in window){ requestIdleCallback(startMenuLoad,{timeout:2500}); }
+else { setTimeout(startMenuLoad, 400); }
 </script>
 </body>
 </html>
